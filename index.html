@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>کنترل از راه دور نیروگاه خورشیدی</title>
+  <style>
+    body {
+      font-family: Tahoma, Arial, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    h1 { color: #38bdf8; margin-bottom: 5px; font-size: 22px; }
+    .subtitle { color: #94a3b8; font-size: 13px; margin-bottom: 20px; }
+    .mode-bar {
+      max-width: 960px;
+      margin: 0 auto 14px auto;
+      background-color: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .mode-status { font-size: 14px; font-weight: bold; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      max-width: 960px;
+      margin: 0 auto 22px auto;
+    }
+    .card {
+      background-color: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+    }
+    .control-section {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .control-card {
+      background-color: #1e293b;
+      border: 1px solid #38bdf8;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 10px rgba(56, 189, 248, 0.15);
+    }
+    .label { color: #94a3b8; font-size: 14px; margin-bottom: 8px; }
+    .value { font-size: 25px; font-weight: bold; color: #f8fafc; direction: ltr; }
+    .badge-status { font-size: 16px; font-weight: bold; margin-top: 6px; }
+    .sub-val { font-size: 12px; color: #94a3b8; margin-top: 6px; direction: ltr; }
+    .ok { color: #4ade80; }
+    .mid { color: #fbbf24; }
+    .warn { color: #f87171; }
+    .accent { color: #fbbf24; }
+    .slider-container { margin: 16px 0 12px 0; direction: ltr; }
+    input[type=range] { width: 100%; accent-color: #38bdf8; cursor: pointer; height: 8px; }
+    .btn-group { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .direct-input-row { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 12px; direction: ltr; }
+    input[type=number] {
+      width: 82px; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid #475569; background-color: #0f172a;
+      color: #f8fafc; font-size: 15px; text-align: center;
+    }
+    button {
+      background-color: #334155; color: #f8fafc; border: 1px solid #475569;
+      border-radius: 8px; padding: 8px 14px; font-size: 13px;
+      font-family: Tahoma, Arial, sans-serif; cursor: pointer;
+    }
+    button:hover:not(:disabled) { background-color: #38bdf8; color: #0f172a; font-weight: bold; }
+    button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.toggle-btn { background-color: #0284c7; border-color: #38bdf8; padding: 9px 16px; }
+    button.toggle-btn.active-ldr { background-color: #15803d; border-color: #4ade80; }
+    button.mux-btn { background-color: #7c2d12; border-color: #fb923c; padding: 9px 16px; }
+    button.mux-btn.panel-mode { background-color: #1d4ed8; border-color: #60a5fa; }
+  </style>
+</head>
+<body>
+  <h1>پنل مانیتورینگ و کنترل از راه دور نیروگاه خورشیدی</h1>
+  <div class="subtitle" id="connStatus">در حال اتصال به Firebase...</div>
+
+  <div class="mode-bar">
+    <div class="mode-status" id="ldrModeText">وضعیت فعلی: <span class="ok">دسترسی LDR فعال</span></div>
+    <button class="toggle-btn active-ldr" id="ldrToggleBtn" onclick="toggleLDR()">قطع کردن دسترسی LDR (کنترل دستی)</button>
+  </div>
+
+  <div class="mode-bar" style="margin-bottom: 22px;">
+    <div class="mode-status" id="muxModeText">ورودی GPIO 36: <span class="accent">ولتاژ پنل (Vp)</span></div>
+    <button class="mux-btn panel-mode" id="muxToggleBtn" onclick="toggleAdc36Mode()">تغییر به شدت باران (AO)</button>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">ولتاژ لحظه‌ای پنل (Vp)</div>
+      <div class="value accent" id="vp">-- V</div>
+      <div class="sub-val" id="vpSub">GPIO 36</div>
+    </div>
+    <div class="card">
+      <div class="label">دمای پنل / محیط</div>
+      <div class="value" id="temp">-- °C</div>
+      <div class="sub-val">سنسور DS18B20</div>
+    </div>
+    <div class="card">
+      <div class="label">شاخص و درصد آلایندگی</div>
+      <div class="value" id="dustPct">-- %</div>
+      <div class="badge-status" id="dustLevel">--</div>
+      <div class="sub-val" id="vd">Vd: -- V</div>
+    </div>
+    <div class="card">
+      <div class="label">شدت و درصد بارندگی</div>
+      <div class="value" id="rainPct">-- %</div>
+      <div class="badge-status" id="rainSeverity">--</div>
+      <div class="sub-val" id="rainRawInfo">DO: -- | AO: --</div>
+    </div>
+    <div class="card">
+      <div class="label">سطح نور LDRها (TL/TR/BL/BR)</div>
+      <div class="value" id="ldrVals" style="font-size:16px;">-- / -- / -- / --</div>
+      <div class="sub-val" id="ldrAccessSub">دسترسی به سرووها: فعال</div>
+    </div>
+  </div>
+
+  <div class="control-section">
+    <div class="control-card">
+      <div class="label">تنظیم زاویه افقی (Azimuth)</div>
+      <div class="value" id="azDisplay">90 °</div>
+      <div class="slider-container">
+        <input type="range" id="azSlider" min="40" max="180" step="1" value="90" oninput="onSliderInput('az', this.value)" onchange="sendAngle('az', this.value)">
+      </div>
+      <div class="btn-group">
+        <button class="manual-ctrl" onclick="stepAngle('az', -1)">-1°</button>
+        <button class="manual-ctrl" onclick="setAngle('az', 90)">مرکز (90°)</button>
+        <button class="manual-ctrl" onclick="stepAngle('az', 1)">+1°</button>
+      </div>
+      <div class="direct-input-row">
+        <input type="number" id="azInput" min="40" max="180" step="1" value="90" onkeydown="if(event.key==='Enter') applyTypedAngle('az')">
+        <button class="manual-ctrl" onclick="applyTypedAngle('az')">اعمال زاویه</button>
+      </div>
+      <div class="sub-val">محدوده مجاز: 40° تا 180° (گام 1°)</div>
+    </div>
+
+    <div class="control-card">
+      <div class="label">تنظیم زاویه عمودی (Tilt)</div>
+      <div class="value" id="tiltDisplay">90 °</div>
+      <div class="slider-container">
+        <input type="range" id="tiltSlider" min="20" max="90" step="1" value="90" oninput="onSliderInput('tilt', this.value)" onchange="sendAngle('tilt', this.value)">
+      </div>
+      <div class="btn-group">
+        <button class="manual-ctrl" onclick="stepAngle('tilt', -1)">-1°</button>
+        <button class="manual-ctrl" onclick="setAngle('tilt', 90)">حداکثر (90°)</button>
+        <button class="manual-ctrl" onclick="stepAngle('tilt', 1)">+1°</button>
+      </div>
+      <div class="direct-input-row">
+        <input type="number" id="tiltInput" min="20" max="90" step="1" value="90" onkeydown="if(event.key==='Enter') applyTypedAngle('tilt')">
+        <button class="manual-ctrl" onclick="applyTypedAngle('tilt')">اعمال زاویه</button>
+      </div>
+      <div class="sub-val">محدوده مجاز: 20° تا 90° (گام 1°)</div>
+    </div>
+  </div>
+
+  <script>
+    const DB_URL = "https://solar-tracker-monitor-default-rtdb.europe-west1.firebasedatabase.app";
+
+    let isDraggingAz = false;
+    let isDraggingTilt = false;
+    let currentLdrEnabled = true;
+    let isPanelMuxMode = true;
+    let cmdAz = 90;
+    let cmdTilt = 90;
+
+    function pushCommand() {
+      const body = JSON.stringify({
+        az: cmdAz,
+        tilt: cmdTilt,
+        ldrEnabled: currentLdrEnabled,
+        panelMux: isPanelMuxMode
+      });
+      fetch(`${DB_URL}/command.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: body
+      }).catch(err => console.log('Command sync error:', err));
+    }
+
+    function applyManualUiState(ldrActive) {
+      currentLdrEnabled = ldrActive;
+      const modeText = document.getElementById('ldrModeText');
+      const toggleBtn = document.getElementById('ldrToggleBtn');
+      const subText = document.getElementById('ldrAccessSub');
+      const azSlider = document.getElementById('azSlider');
+      const tiltSlider = document.getElementById('tiltSlider');
+      const azInput = document.getElementById('azInput');
+      const tiltInput = document.getElementById('tiltInput');
+      const ctrlButtons = document.querySelectorAll('.manual-ctrl');
+
+      if (ldrActive) {
+        modeText.innerHTML = 'وضعیت فعلی: <span class="ok">دسترسی LDR فعال (کنترل خودکار)</span>';
+        toggleBtn.innerText = 'قطع کردن دسترسی LDR (کنترل دستی)';
+        toggleBtn.className = 'toggle-btn active-ldr';
+        subText.innerText = 'دسترسی به سرووها: فعال';
+        azSlider.disabled = true; tiltSlider.disabled = true;
+        azInput.disabled = true; tiltInput.disabled = true;
+        ctrlButtons.forEach(b => b.disabled = true);
+      } else {
+        modeText.innerHTML = 'وضعیت فعلی: <span class="accent">دسترسی LDR قطع (کنترل دستی از راه دور)</span>';
+        toggleBtn.innerText = 'وصل کردن دسترسی LDR (حالت خودکار)';
+        toggleBtn.className = 'toggle-btn';
+        subText.innerText = 'دسترسی به سرووها: قطع';
+        azSlider.disabled = false; tiltSlider.disabled = false;
+        azInput.disabled = false; tiltInput.disabled = false;
+        ctrlButtons.forEach(b => b.disabled = false);
+      }
+    }
+
+    function applyAdc36Ui(isPanel) {
+      isPanelMuxMode = isPanel;
+      const muxText = document.getElementById('muxModeText');
+      const muxBtn = document.getElementById('muxToggleBtn');
+      if (isPanel) {
+        muxText.innerHTML = 'ورودی GPIO 36: <span class="accent">ولتاژ پنل (Vp)</span>';
+        muxBtn.innerText = 'تغییر به شدت باران (AO)';
+        muxBtn.className = 'mux-btn panel-mode';
+      } else {
+        muxText.innerHTML = 'ورودی GPIO 36: <span class="ok">شدت باران (AO)</span>';
+        muxBtn.innerText = 'تغییر به ولتاژ پنل (Vp)';
+        muxBtn.className = 'mux-btn';
+      }
+    }
+
+    function toggleAdc36Mode() {
+      applyAdc36Ui(!isPanelMuxMode);
+      pushCommand();
+    }
+
+    function toggleLDR() {
+      applyManualUiState(!currentLdrEnabled);
+      pushCommand();
+    }
+
+    function onSliderInput(axis, val) {
+      if (currentLdrEnabled) return;
+      if (axis === 'az') {
+        isDraggingAz = true;
+        document.getElementById('azDisplay').innerText = val + ' °';
+        document.getElementById('azInput').value = val;
+      } else {
+        isDraggingTilt = true;
+        document.getElementById('tiltDisplay').innerText = val + ' °';
+        document.getElementById('tiltInput').value = val;
+      }
+    }
+
+    function sendAngle(axis, val) {
+      if (currentLdrEnabled) return;
+      if (axis === 'az') { isDraggingAz = false; cmdAz = parseInt(val); }
+      if (axis === 'tilt') { isDraggingTilt = false; cmdTilt = parseInt(val); }
+      pushCommand();
+    }
+
+    function setAngle(axis, val) {
+      if (currentLdrEnabled) return;
+      const min = (axis === 'az') ? 40 : 20;
+      const max = (axis === 'az') ? 180 : 90;
+      let clamped = parseInt(val);
+      if (isNaN(clamped)) return;
+      clamped = Math.max(min, Math.min(max, clamped));
+
+      if (axis === 'az') {
+        cmdAz = clamped;
+        document.getElementById('azDisplay').innerText = clamped + ' °';
+        document.getElementById('azSlider').value = clamped;
+        document.getElementById('azInput').value = clamped;
+      } else {
+        cmdTilt = clamped;
+        document.getElementById('tiltDisplay').innerText = clamped + ' °';
+        document.getElementById('tiltSlider').value = clamped;
+        document.getElementById('tiltInput').value = clamped;
+      }
+      pushCommand();
+    }
+
+    function applyTypedAngle(axis) {
+      if (currentLdrEnabled) return;
+      const inputEl = document.getElementById(axis === 'az' ? 'azInput' : 'tiltInput');
+      setAngle(axis, inputEl.value);
+    }
+
+    function stepAngle(axis, delta) {
+      if (currentLdrEnabled) return;
+      const slider = document.getElementById(axis === 'az' ? 'azSlider' : 'tiltSlider');
+      setAngle(axis, parseInt(slider.value) + delta);
+    }
+
+    function updateTelemetry() {
+      fetch(`${DB_URL}/telemetry.json`)
+        .then(r => r.json())
+        .then(data => {
+          const statusEl = document.getElementById('connStatus');
+          if (!data || typeof data !== 'object') {
+            statusEl.innerText = 'متصل به Firebase — منتظر ارسال داده از ESP32...';
+            return;
+          }
+          statusEl.innerText = 'متصل به Firebase (دسترسی از هر نقطه با اینترنت)';
+
+          applyManualUiState(Boolean(data.ldrEnabled));
+          applyAdc36Ui(Boolean(data.panelMux));
+
+          const vpEl = document.getElementById('vp');
+          vpEl.innerText = data.panelMux ? Number(data.vp || 0).toFixed(2) + ' V' : '---';
+
+          const tempVal = Number(data.temp);
+          document.getElementById('temp').innerText = (tempVal < -50 ? 'ERR' : tempVal.toFixed(1) + ' °C');
+
+          const dustPct = Number(data.dustPct || 0);
+          const dustPctEl = document.getElementById('dustPct');
+          const dustLvlEl = document.getElementById('dustLevel');
+          dustPctEl.innerText = dustPct + ' %';
+          dustLvlEl.innerText = 'شاخص: ' + (data.dustLevel || '--');
+          if (dustPct < 25) { dustPctEl.className = 'value ok'; dustLvlEl.className = 'badge-status ok'; }
+          else if (dustPct < 60) { dustPctEl.className = 'value mid'; dustLvlEl.className = 'badge-status mid'; }
+          else { dustPctEl.className = 'value warn'; dustLvlEl.className = 'badge-status warn'; }
+          document.getElementById('vd').innerText = 'Vd: ' + Number(data.vd || 0).toFixed(2) + ' V';
+
+          const rainPctEl = document.getElementById('rainPct');
+          const rainSevEl = document.getElementById('rainSeverity');
+          if (!data.panelMux) {
+            const rPct = Number(data.rainPct || 0);
+            rainPctEl.innerText = rPct + ' %';
+            rainSevEl.innerText = 'وضعیت: ' + (data.rainSeverity || '--');
+            if (rPct < 15 && !data.rain) { rainPctEl.className = 'value ok'; rainSevEl.className = 'badge-status ok'; }
+            else if (rPct < 55) { rainPctEl.className = 'value mid'; rainSevEl.className = 'badge-status mid'; }
+            else { rainPctEl.className = 'value warn'; rainSevEl.className = 'badge-status warn'; }
+            document.getElementById('rainRawInfo').innerText = `DO: ${data.rain ? 'LOW' : 'HIGH'} | AO: ${data.rainRaw ?? '--'}`;
+          } else {
+            rainPctEl.innerText = '---';
+            rainSevEl.innerText = data.rain ? 'بارانی (DO: LOW)' : 'خشک (DO: HIGH)';
+            rainSevEl.className = 'badge-status ' + (data.rain ? 'warn' : 'ok');
+            document.getElementById('rainRawInfo').innerText = `DO: ${data.rain ? 'LOW' : 'HIGH'} | AO در حالت پنل غیرفعال`;
+          }
+
+          document.getElementById('ldrVals').innerText =
+            `${data.tl ?? '--'} / ${data.tr ?? '--'} / ${data.bl ?? '--'} / ${data.br ?? '--'}`;
+
+          const azVal = Number(data.az ?? 90);
+          const tiltVal = Number(data.tilt ?? 90);
+          if (!isDraggingAz) {
+            cmdAz = azVal;
+            document.getElementById('azDisplay').innerText = azVal + ' °';
+            document.getElementById('azSlider').value = azVal;
+            if (document.activeElement !== document.getElementById('azInput')) {
+              document.getElementById('azInput').value = azVal;
+            }
+          }
+          if (!isDraggingTilt) {
+            cmdTilt = tiltVal;
+            document.getElementById('tiltDisplay').innerText = tiltVal + ' °';
+            document.getElementById('tiltSlider').value = tiltVal;
+            if (document.activeElement !== document.getElementById('tiltInput')) {
+              document.getElementById('tiltInput').value = tiltVal;
+            }
+          }
+        })
+        .catch(() => {
+          document.getElementById('connStatus').innerText = 'در انتظار ارتباط با دیتابیس...';
+        });
+    }
+
+    setInterval(updateTelemetry, 1200);
+    window.onload = updateTelemetry;
+  </script>
+</body>
+</html>
